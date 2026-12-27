@@ -1,0 +1,63 @@
+.wdg-gallery-display .wd-photo-tools {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: end;
+    gap: .75rem;
+    margin-block-end: 1.5rem;
+}
+
+.wdg-gallery-display .wd-photo-tools label {
+    display: grid;
+    gap: .25rem;
+}
+
+.wdg-gallery-display .wd-photo-tools details[open] {
+    flex-basis: 100%;
+    display: flex;
+    flex-wrap: wrap;
+    gap: .5rem;
+}
+
+.wdg-gallery-display .wd-photo-tools details[open] label {
+    display: inline-grid;
+    margin: .5rem .5rem 0 0;
+}
+
+.wdg-gallery-display .wd-photo-tools :is(input, select) {
+    min-height: 2.25rem;
+    max-width: 100%;
+}
+
+.wdg-gallery-display :is(.wd-photo-grid, .wd-photo-recent) {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 11rem), 1fr));
+    gap: 1.25rem;
+}
+
+.wdg-gallery-display :is(.wd-photo-month, .wd-photo-day) {
+    grid-column: 1 / -1;
+    margin: 0;
+}
+
+.wdg-gallery-display :is(.wd-photo-card, .wd-photo-recent-item) img {
+    display: block;
+    width: 100%;
+    height: auto;
+    aspect-ratio: 4 / 3;
+    object-fit: cover;
+}
+
+.wdg-gallery-display .wd-photo-caption h2 {
+    font-size: 1rem;
+    margin: .5rem 0;
+    overflow-wrap: anywhere;
+}
+
+.wdg-gallery-display .wd-photo-recent-item {
+    display: grid;
+    gap: .4rem;
+}
+
+.wdg-gallery-display .wd-photo-pagination {
+    margin-block-start: 1.5rem;
+}

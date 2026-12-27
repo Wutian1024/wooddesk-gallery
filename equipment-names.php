@@ -1,0 +1,30 @@
+<?php
+defined('ABSPATH') || exit;
+final class WDG_Equipment_Names {
+ const OPTION='wdg_equipment_names';
+ public static function all(){ $rows=get_option(self::OPTION,array()); return is_array($rows)?$rows:array(); }
+ public static function revision(){return hash('sha256',wp_json_encode(self::all()));}
+ public static function key($name){return mb_strtolower(trim($name));}
+ public static function type($key){return $key===WoodDesk_Gallery::CAMERA?'camera':($key===WoodDesk_Gallery::LENS?'lens':'');}
+ public static function name($type,$raw){foreach(self::all() as$r)if($r['type']===$type)foreach(array_merge(array($r['name']),$r['aliases']) as$a)if(self::key($a)===self::key($raw))return $r['name'];return $raw;}
+ public static function aliases($type,$value){$name=self::name($type,$value);foreach(self::all() as$r)if($r['type']===$type&&$r['name']===$name)return array_values(array_unique(array_merge(array($value,$r['name']),$r['aliases'])));return array($value);}
+ public static function photo($id,$key){return self::name(self::type($key),(string)get_post_meta($id,$key,true));}
+ public static function search_sql($term){global $wpdb;$out='';foreach(self::all() as$r){if(mb_strpos(self::key($r['name']),self::key($term))===false)continue;$key=$r['type']==='camera'?WoodDesk_Gallery::CAMERA:WoodDesk_Gallery::LENS;$values=self::aliases($r['type'],$r['name']);$placeholders=implode(',',array_fill(0,count($values),'%s'));$out.=$wpdb->prepare(" OR EXISTS (SELECT 1 FROM {$wpdb->postmeta} eq WHERE eq.post_id={$wpdb->posts}.ID AND eq.meta_key=%s AND eq.meta_value IN ($placeholders))",array_merge(array($key),$values));}return $out;}
+ public static function sanitize($rows){
+  if(!is_array($rows)||count($rows)>500)return new WP_Error('rows','最多保存 500 个设备。');$out=array();$owned=array();
+  foreach($rows as$r){if(!is_array($r)||!isset($r['type'],$r['name'],$r['aliases'])||!is_string($r['name'])||!is_array($r['aliases'])||!in_array($r['type'],array('camera','lens'),true)||count($r['aliases'])>200)return new WP_Error('row','设备格式无效。');$name=trim(sanitize_text_field($r['name']));if($name===''||mb_strlen($name)>160)return new WP_Error('name','显示名称必填，最多 160 字。');$aliases=array();foreach(array_merge(array($name),$r['aliases']) as$a){if(!is_string($a))return new WP_Error('alias','原始名称格式无效。');$a=trim(sanitize_text_field($a));if($a==='')continue;if(mb_strlen($a)>160)return new WP_Error('alias','原始名称最多 160 字。');$aliases[self::key($a)]=$a;}
+   foreach($aliases as$a){$key=$r['type'].':'.self::key($a);if(isset($owned[$key]))return new WP_Error('conflict','名称重复归属：'.$a.'。请合并到同一设备。');$owned[$key]=true;}$out[]=array('type'=>$r['type'],'name'=>$name,'aliases'=>array_values($aliases));
+  }return $out;
+ }
+ public static function discovered(){global $wpdb;$out=array();foreach(array('camera'=>WoodDesk_Gallery::CAMERA,'lens'=>WoodDesk_Gallery::LENS) as$type=>$key){$out[$type]=$wpdb->get_results($wpdb->prepare("SELECT pm.meta_value AS name, COUNT(DISTINCT p.ID) AS count FROM {$wpdb->postmeta} pm JOIN {$wpdb->posts} p ON p.ID=pm.post_id WHERE p.post_type='wd_photo' AND pm.meta_key=%s AND pm.meta_value<>'' GROUP BY pm.meta_value ORDER BY pm.meta_value",$key),ARRAY_A);}return $out;}
+ public static function menu(){add_submenu_page('wdg-manage','设备名称与合并','设备名称与合并','manage_options','wdg-equipment-names',array(__CLASS__,'render'));}
+ public static function assets(){if(($_GET['page']??'')!=='wdg-equipment-names')return;wp_enqueue_script('wdg-equipment-names',plugins_url('equipment-names.js',__FILE__),array(),filemtime(__DIR__.'/equipment-names.js'),true);wp_localize_script('wdg-equipment-names','WDGNames',array('url'=>admin_url('admin-ajax.php'),'nonce'=>wp_create_nonce('wdg_names'),'rows'=>self::all(),'found'=>self::discovered(),'revision'=>self::revision()));}
+ public static function save(){if(!current_user_can('manage_options')||!check_ajax_referer('wdg_names','nonce',false))wp_send_json_error(array('message'=>'没有权限，或验证已过期。'),403);$revision=isset($_POST['revision'])&&is_string($_POST['revision'])?wp_unslash($_POST['revision']):'';if(!hash_equals(self::revision(),$revision))wp_send_json_error(array('message'=>'设置已被另一页面修改，请保留输入并刷新后重试。'),409);$json=isset($_POST['rows'])&&is_string($_POST['rows'])?wp_unslash($_POST['rows']):'';if(strlen($json)>250000)wp_send_json_error(array('message'=>'设备设置内容过长。'),400);$rows=self::sanitize(json_decode($json,true,8));if(is_wp_error($rows))wp_send_json_error(array('message'=>$rows->get_error_message()),400);update_option(self::OPTION,$rows,false);wp_send_json_success(array('rows'=>self::all(),'revision'=>self::revision()));}
+ public static function render(){if(!current_user_can('manage_options'))return;?>
+ <div class="wrap"><h1>设备名称与合并</h1><p>设置前端显示名称；每行一个 EXIF 原始名称。现有和新上传的照片都会按规则统一显示、筛选和搜索，原图 EXIF 与照片原始字段保持不变。</p><p>勾选同类型设备，填写合并后的名称，点击“合并所选设备”，最后保存。删除规则并保存后恢复原名，刷新页面不会自动补回。列表只显示已保存或手动添加的规则；照片中发现的设备可通过“从照片导入未配置设备”按需导入。要拆分设备，可移除相应别名并另建规则。</p>
+ <form id="wdg-names-form"><p style="display:flex;gap:10px;flex-wrap:wrap"><button type="button" class="button" id="wdg-names-add">添加设备规则</button><button type="button" class="button" id="wdg-names-import">从照片导入未配置设备</button><input id="wdg-names-target" aria-label="合并后的显示名称" placeholder="合并后的显示名称" class="regular-text" maxlength="160"><button type="button" class="button" id="wdg-names-merge">合并所选设备</button><button class="button button-primary" type="submit">保存所有名称规则</button><a href="<?php echo esc_url(WDG_Equipment_Presets::url()); ?>">设备参数预设 →</a></p><p id="wdg-names-status" role="status" aria-live="polite"></p><p id="wdg-names-empty" hidden>暂无设备名称规则。照片将直接显示原始设备名称；可添加规则或从照片中导入设备。</p><div style="overflow-x:auto"><table class="widefat striped"><thead><tr><th>选择</th><th>类型</th><th>前端显示名称</th><th>匹配的原始名称／别名</th><th>操作</th></tr></thead><tbody id="wdg-names-list"></tbody></table></div></form></div>
+ <?php }
+}
+add_action('admin_menu',array('WDG_Equipment_Names','menu'),12);
+add_action('admin_enqueue_scripts',array('WDG_Equipment_Names','assets'));
+add_action('wp_ajax_wdg_names_save',array('WDG_Equipment_Names','save'));
